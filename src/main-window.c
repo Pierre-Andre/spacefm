@@ -1024,7 +1024,7 @@ void update_window_icon( GtkWindow* window, GtkIconTheme* theme )
     }
     else if ( error != NULL )
     {
-        // An error occured on loading the icon
+        // An error occurred on loading the icon
         fprintf( stderr, "spacefm: Unable to load the window icon "
         "'%s' in - update_window_icon - %s\n", name, error->message);
         g_error_free( error );
@@ -2668,20 +2668,45 @@ void on_close_notebook_page( GtkButton* btn, PtkFileBrowser* file_browser )
     }
     if ( gtk_notebook_get_n_pages ( notebook ) == 0 )
     {
-        const char* path = xset_get_s( "go_set_default" );
-        if ( !( path && path[0] != '\0' ) )
+        if (app_settings.close_panel_when_no_tabs)
         {
-            if ( geteuid() != 0 )
-                path =  g_get_home_dir();
+            // Hide current panel
+            int current_panel_no = main_window->curpanel;
+            focus_panel(NULL, main_window, -3);
+
+            // If new current panel is not different from before (because there was no other panel),
+            // quit
+            if (current_panel_no == main_window->curpanel)
+            {
+                on_quit_activate( NULL, main_window );
+            }
+            // Else, update views based on new current panel
             else
-                path = "/";
+            {
+                a_browser = PTK_FILE_BROWSER( gtk_notebook_get_nth_page(
+                                                  GTK_NOTEBOOK( notebook ), 0 ) );
+                if ( GTK_IS_WIDGET( a_browser ) )
+                    ptk_file_browser_update_views( NULL, a_browser );
+            }
+            goto _done_close;
         }
-        fm_main_window_add_new_tab( main_window, path );
-        a_browser = PTK_FILE_BROWSER( gtk_notebook_get_nth_page( 
-                                    GTK_NOTEBOOK( notebook ), 0 ) );
-        if ( GTK_IS_WIDGET( a_browser ) )
-            ptk_file_browser_update_views( NULL, a_browser );
-        goto _done_close;
+        else
+        {
+            const char* path = xset_get_s( "go_set_default" );
+            if ( !( path && path[0] != '\0' ) )
+            {
+                if ( geteuid() != 0 )
+                    path =  g_get_home_dir();
+                else
+                    path = "/";
+            }
+            fm_main_window_add_new_tab( main_window, path );
+            a_browser = PTK_FILE_BROWSER( gtk_notebook_get_nth_page(
+                                        GTK_NOTEBOOK( notebook ), 0 ) );
+            if ( GTK_IS_WIDGET( a_browser ) )
+                ptk_file_browser_update_views( NULL, a_browser );
+            goto _done_close;
+        }
     }
 
     // update view of new current tab
@@ -6254,7 +6279,7 @@ GtkWidget* main_task_view_new( FMMainWindow* main_window )
 
 // ============== socket commands
 
-gboolean bool( const char* value )
+gboolean truthy( const char* value )
 {
     return ( !( value && value[0] ) || !strcmp( value, "1") || 
                     !strcmp( value, "true") || 
@@ -6445,14 +6470,14 @@ _missing_arg:
         }
         else if ( !strcmp( argv[i], "window_maximized" ) )
         {
-            if ( bool( argv[i+1] ) )
+            if ( truthy( argv[i+1] ) )
                 gtk_window_maximize( GTK_WINDOW( main_window ) );
             else
                 gtk_window_unmaximize( GTK_WINDOW( main_window ) );
         }
         else if ( !strcmp( argv[i], "window_fullscreen" ) )
         {
-            xset_set_b( "main_full", bool( argv[i+1] ) );
+            xset_set_b( "main_full", truthy( argv[i+1] ) );
             on_fullscreen_activate( NULL, main_window );
         }
         else if ( !strcmp( argv[i], "screen_size" ) )
@@ -6595,7 +6620,7 @@ _missing_arg:
                                                                     argv[i] );
                     return 2;
                 }
-                xset_set_b_panel( j, "show", bool( argv[i+1] ) );
+                xset_set_b_panel( j, "show", truthy( argv[i+1] ) );
                 show_panels_all_windows( NULL, main_window );
                 return 0;
             }
@@ -6606,9 +6631,9 @@ _missing_arg:
             if ( use_mode )
                 xset_set_b_panel_mode( panel, str,
                                         main_window->panel_context[panel-1],
-                                        bool( argv[i+1] ) );
+                                        truthy( argv[i+1] ) );
             else
-                xset_set_b_panel( panel, str, bool( argv[i+1] ) );
+                xset_set_b_panel( panel, str, truthy( argv[i+1] ) );
             update_views_all_windows( NULL, file_browser );
         }
         else if ( !strcmp( argv[i], "panel_hslider_top" ) ||
@@ -6713,23 +6738,23 @@ _missing_arg:
         {
             if ( !strcmp( argv[i] + 5, "ascend" ) )
             {
-                ptk_file_browser_set_sort_type( file_browser, bool( argv[i+1] ) ?
+                ptk_file_browser_set_sort_type( file_browser, truthy( argv[i+1] ) ?
                                         GTK_SORT_ASCENDING : GTK_SORT_DESCENDING );
                 return 0;
             }
             else if ( !strcmp( argv[i] + 5, "natural" ) )
             {
                 str = "sortx_natural";
-                xset_set_b( str, bool( argv[i+1] ) );
+                xset_set_b( str, truthy( argv[i+1] ) );
             }
             else if ( !strcmp( argv[i] + 5, "case" ) )
             {
                 str = "sortx_case";
-                xset_set_b( str, bool( argv[i+1] ) );
+                xset_set_b( str, truthy( argv[i+1] ) );
             }
             else if ( !strcmp( argv[i] + 5, "hidden_first" ) )
             {
-                str = bool( argv[i+1] ) ? "sortx_hidfirst" : "sortx_hidlast";
+                str = truthy( argv[i+1] ) ? "sortx_hidfirst" : "sortx_hidlast";
                 xset_set_b( str, TRUE );
             }
             else if ( !strcmp( argv[i] + 5, "first" ) )
@@ -6752,7 +6777,7 @@ _missing_arg:
         }
         else if ( !strcmp( argv[i], "show_thumbnails" ) )
         {
-            if ( app_settings.show_thumbnail != bool( argv[i+1] ) )
+            if ( app_settings.show_thumbnail != truthy( argv[i+1] ) )
                 main_window_toggle_thumbnails_all_windows();
         }
         else if ( !strcmp( argv[i], "large_icons" ) )
@@ -6761,7 +6786,7 @@ _missing_arg:
             {
                 xset_set_b_panel_mode( panel, "list_large",
                                         main_window->panel_context[panel-1],
-                                        bool( argv[i+1] ) );
+                                        truthy( argv[i+1] ) );
                 update_views_all_windows( NULL, file_browser );
             }
         }

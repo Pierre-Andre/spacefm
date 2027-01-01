@@ -111,6 +111,7 @@ const int margin_pad_default = 6;
 
 /* Default values of interface settings */
 const gboolean always_show_tabs_default = TRUE;
+const gboolean close_panel_when_no_tabs_default = FALSE;
 const gboolean hide_close_tab_buttons_default = FALSE;
 const gboolean hide_side_pane_buttons_default = FALSE;
 //const gboolean hide_folder_content_border_default = FALSE;
@@ -435,6 +436,8 @@ static void parse_interface_settings( char* line )
     *sep = '\0';
     if ( 0 == strcmp( name, "always_show_tabs" ) )
         app_settings.always_show_tabs = atoi( value );
+    else if ( 0 == strcmp( name, "close_panel_when_no_tabs" ) )
+        app_settings.close_panel_when_no_tabs = atoi( value );
     else if ( 0 == strcmp( name, "show_close_tab_buttons" ) )
         app_settings.hide_close_tab_buttons = !atoi( value );
     //else if ( 0 == strcmp( name, "hide_side_pane_buttons" ) )
@@ -666,6 +669,7 @@ void load_settings( char* config_dir )
     
     /* Interface */
     app_settings.always_show_tabs = always_show_tabs_default;
+    app_settings.close_panel_when_no_tabs = close_panel_when_no_tabs_default;
     app_settings.hide_close_tab_buttons = hide_close_tab_buttons_default;
     //app_settings.hide_side_pane_buttons = hide_side_pane_buttons_default;
     //app_settings.hide_folder_content_border = hide_folder_content_border_default;
@@ -1843,6 +1847,8 @@ char* save_settings( gpointer main_window_ptr )
         fputs( "\n[Interface]\n", file );
         if ( app_settings.always_show_tabs != always_show_tabs_default )
             fprintf( file, "always_show_tabs=%d\n", app_settings.always_show_tabs );
+        if ( app_settings.close_panel_when_no_tabs != close_panel_when_no_tabs_default )
+            fprintf( file, "close_panel_when_no_tabs=%d\n", app_settings.close_panel_when_no_tabs );
         if ( app_settings.hide_close_tab_buttons != hide_close_tab_buttons_default )
             fprintf( file, "show_close_tab_buttons=%d\n", !app_settings.hide_close_tab_buttons );
         //if ( app_settings.hide_side_pane_buttons != hide_side_pane_buttons_default )
@@ -2728,9 +2734,9 @@ gboolean xset_get_bool( const char* name, const char* var )
 gboolean xset_get_bool_panel( int panel, const char* name, const char* var )
 {
     char* fullname = g_strdup_printf( "panel%d_%s", panel, name );
-    gboolean bool = xset_get_bool( fullname, var );
+    gboolean truthy = xset_get_bool( fullname, var );
     g_free( fullname );
-    return bool;
+    return truthy;
 }
 
 int xset_get_int_set( XSet* set, const char* var )
@@ -2984,7 +2990,7 @@ void xset_parse( char* line )
     }
 }
 
-XSet* xset_set_cb( const char* name, void (*cb_func) (), gpointer cb_data )
+XSet* xset_set_cb_internal( const char* name, void (*cb_func) (GtkWidget*, gpointer), gpointer cb_data )
 {
     XSet* set = xset_get( name );
     set->cb_func = cb_func;
@@ -2992,10 +2998,10 @@ XSet* xset_set_cb( const char* name, void (*cb_func) (), gpointer cb_data )
     return set;
 }
 
-XSet* xset_set_cb_panel( int panel, const char* name, void (*cb_func) (), gpointer cb_data )
+XSet* xset_set_cb_panel_internal( int panel, const char* name, void (*cb_func) (GtkWidget*, gpointer), gpointer cb_data )
 {
     char* fullname = g_strdup_printf( "panel%d_%s", panel, name );
-    XSet* set = xset_set_cb( fullname, cb_func, cb_data );
+    XSet* set = xset_set_cb_internal( fullname, cb_func, cb_data );
     g_free( fullname );
     return set;
 }
@@ -4414,7 +4420,7 @@ char* xset_custom_get_help( GtkWidget* parent, XSet* set )
         return path;
     g_free( path );
     xset_msg_dialog( parent, 0, _("Creation Failed"), NULL, 0,
-                _("An error occured creating a README file for this command."),
+                _("An error occurred creating a README file for this command."),
                 NULL, NULL );
     return NULL;
 }
@@ -4575,7 +4581,7 @@ void xset_custom_copy_files( XSet* src, XSet* dest )
 
         if ( !ret || ( exit_status && WIFEXITED( exit_status ) ) )
         {
-            msg = g_strdup_printf( _("An error occured copying command files\n\n%s"),
+            msg = g_strdup_printf( _("An error occurred copying command files\n\n%s"),
                                                                 stderr ? stderr : "" );
             xset_msg_dialog( NULL, GTK_MESSAGE_ERROR, _("Copy Command Error"), NULL,
                                                                 0, msg, NULL, NULL );
@@ -4610,7 +4616,7 @@ void xset_custom_copy_files( XSet* src, XSet* dest )
         printf( "%s%s", stdout, stderr );
         if ( !ret || ( exit_status && WIFEXITED( exit_status ) ) )
         {
-            msg = g_strdup_printf( _("An error occured copying command data files\n\n%s"),
+            msg = g_strdup_printf( _("An error occurred copying command data files\n\n%s"),
                                                                 stderr ? stderr : "" );
             xset_msg_dialog( NULL, GTK_MESSAGE_ERROR, _("Copy Command Error"), NULL,
                                                             0, msg, NULL, NULL );
@@ -8584,7 +8590,7 @@ gboolean xset_menu_keypress( GtkWidget* widget, GdkEventKey* event,
 void xset_menu_cb( GtkWidget* item, XSet* set )
 {
     GtkWidget* parent;
-    void (*cb_func) () = NULL;
+    void (*cb_func) (GtkWidget*, gpointer) = NULL;
     gpointer cb_data = NULL;
     char* title;
     XSet* mset;  // mirror set or set
@@ -10471,7 +10477,7 @@ void xset_set_window_icon( GtkWindow* win )
     }
     else if ( error )
     {   
-        // An error occured on loading the icon
+        // An error occurred on loading the icon
         fprintf( stderr, "spacefm: Unable to load the window icon "
         "'%s' in - xset_set_window_icon - %s\n", name, error->message);
         g_error_free( error );
@@ -10485,6 +10491,7 @@ char *replace_string( const char* orig, const char* str, const char* replace,
     const char* cur;
     char* result = NULL;
     char* old_result;
+    char* blob_result;
     char* s;
 
     if ( !orig || !( s = strstr( orig, str ) ) )
@@ -10508,12 +10515,19 @@ char *replace_string( const char* orig, const char* str, const char* replace,
         if ( result )
         {
             old_result = result;
+            blob_result = g_strndup( cur, s - cur );
             result = g_strdup_printf( "%s%s%s", old_result,
-                                            g_strndup( cur, s - cur ), rep );
+                                     blob_result, rep );
+            g_free( blob_result );
             g_free( old_result );
         }
         else
-            result = g_strdup_printf( "%s%s", g_strndup( cur, s - cur ), rep );
+          {
+            blob_result = g_strndup( cur, s - cur );
+              result = g_strdup_printf( "%s%s", blob_result, rep );
+              g_free( blob_result );
+          }
+            
         cur = s + strlen( str );
         s = strstr( cur, str );
     } while ( s );
